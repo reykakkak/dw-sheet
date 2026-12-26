@@ -144,8 +144,15 @@ function say(text, share) {
 }
 // в комнате кубики летят по всей карте, вне Owlbear — внутри листа
 function fly(list) {
-  if (online) OBR.broadcast.sendMessage(NS + "/dice", list, { destination: mine.secret ? "LOCAL" : "ALL" });
-  else throwDice(list);
+  if (!online) return throwDice(list);
+  OBR.broadcast.sendMessage(NS + "/dice", list, { destination: mine.secret ? "LOCAL" : "ALL" });
+  // если окно поверх карты не откликнулось, показываем кубики внутри листа
+  const stop = OBR.broadcast.onMessage(NS + "/shown", () => { clearTimeout(wait); stop(); });
+  const wait = setTimeout(() => {
+    stop();
+    throwDice(list);
+    OBR.notification.show("Кубики по карте не работают: переустановите расширение.");
+  }, 2000);
 }
 function roll(label, stat, bonus = 0, move) {
   const extra = { norm:0, plus:1, minus:-1, ask:Number(s.extra) }[s.mode];
