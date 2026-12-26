@@ -1,0 +1,13 @@
+{
+  "name": "Лист Dungeon World",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "description": "Лист персонажа Dungeon World с бросками 2d6",
+  "action": {
+    "title": "Лист DW",
+    "icon": "/dw-sheet/icon.svg",
+    "popover": "/dw-sheet/index.html",
+    "width": 900,
+    "height": 700
+  }
+}

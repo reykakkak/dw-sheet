@@ -1,0 +1,191 @@
+import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
+
+const NS = "com.example.dwsheet2";
+// класс: [базовые ОЗ, кость урона, базовая нагрузка]
+const CLASSES = { "Бард":[6,6,9], "Воин":[10,10,12], "Волшебник":[4,4,7], "Вор":[6,8,9],
+  "Друид":[6,6,6], "Жрец":[8,6,10], "Паладин":[10,10,12], "Следопыт":[8,8,11] };
+const STATS = [["str","Сила","СИЛ","Ослаблен"], ["dex","Ловкость","ЛОВ","Шатается"], ["con","Телосложение","ТЕЛ","Болен"],
+  ["int","Интеллект","ИНТ","Оглушён"], ["wis","Мудрость","МДР","Ошеломлён"], ["cha","Харизма","ХАР","Изуродован"]];
+// название, характеристика, условие
+const BASE = [
+  ["Руби и кромсай","str","Вы атакуете врага в ближнем бою."],
+  ["Дать залп","dex","Вы целитесь и стреляете по врагу."],
+  ["Спастись от угрозы","dex","Вы действуете, несмотря на опасность. Характеристика зависит от способа."],
+  ["Встать на защиту","con","Вы защищаете кого-то или что-то."],
+  ["Покопаться в памяти","int","Вы вспоминаете, что знаете о чём-то."],
+  ["Изучить обстановку","wis","Вы внимательно осматриваетесь."],
+  ["Договориться","cha","У вас есть рычаг влияния и вы чего-то просите."],
+  ["Помочь или помешать","","Вы вмешиваетесь в чужое действие. Бросок + узы."],
+  ["Последний вздох","","Вы при смерти."],
+  ["Тяжкая ноша","","Вы действуете с перегрузом."],
+  ["Разбить лагерь","","Вы останавливаетесь на отдых."],
+  ["Нести дозор","wis","Что-то приближается во время вашего дозора."],
+  ["Отправиться в опасное путешествие","wis","Вы идёте через враждебные земли."],
+  ["Конец сессии","","Игровая встреча заканчивается."],
+  ["Повысить уровень","","Есть время на отдых и достаточно опыта."],
+  ["Пополнить припасы","cha","Вы закупаетесь в поселении."],
+  ["Восстановить силы","","Вы отдыхаете в безопасности."],
+  ["Пирушка","","Вы вернулись с добычей и устраиваете праздник."],
+];
+const baseMove = (b) => ({ b, name:BASE[b][0], stat:BASE[b][1], cond:BASE[b][2], bonus:0, s10:"", s7:"", s6:"", info:"" });
+const statOpts = [["","без броска"], ...STATS.map(([k,,s]) => [k,s])];
+// поля элементов списков: ключ, подпись, тип
+const LISTS = {
+  bonds: [["name","С кем"],["info","Узы","area"]],
+  moves: [["name","Название хода"],["cond","Условие","area"],["stat","Бросок",statOpts],["bonus","Бонус","number"],
+    ["s10","Успех (10+)","area"],["s7","Частичный успех (7–9)","area"],["s6","Провал (6-)","area"],["info","Подробности","area"]],
+  gear: [["name","Название"],["props","Свойства"],["price","Цена","number"],["qty","Кол-во","number"],["weight","Вес","number"],
+    ["type","Тип",[["item","Предмет"],["weapon","Оружие"],["armor","Броня"]]],["on","Экипировано","checkbox"],["info","Подробности","area"]],
+  spells: [["name","Название"],["level","Круг","number"],["on","Подготовлено","checkbox"],["info","Описание","area"]],
+  mods: [["name","Название"],["bonus","Значение","number"],["on","Активен","checkbox"]],
+};
+const fresh = () => ({ name:"", cls:"Паладин", level:1, xp:0, hp:20, armor:0, die:10, look:"", align:"", alignInfo:"",
+  race:"", raceInfo:"", coin:0, hold:0, extra:0, mode:"norm", secret:false, str:10, dex:10, con:10, int:10, wis:10, cha:10,
+  bonds:[], moves:BASE.map((_, i) => baseMove(i)), gear:[], spells:[], mods:[] });
+
+// в комнате мало места: нетронутые базовые ходы храним одним номером
+const pack = (s) => ({ ...s, moves: s.moves.map((m) => m.b != null && JSON.stringify(m) === JSON.stringify(baseMove(m.b)) ? { b:m.b } : m) });
+const unpack = (s) => ({ ...fresh(), ...s, ...(s?.moves && { moves: s.moves.map((m) => m.name === undefined ? baseMove(m.b) : m) }) });
+
+const $ = (q) => document.querySelector(q);
+const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+let saved = null;
+try { saved = JSON.parse(localStorage.getItem(NS)); } catch {}
+let mine = unpack(saved), s = mine, tab = "main", myId = "local", myName = "Игрок", online = false, timer, last = "Броски появятся здесь.";
+const open = new Set();
+
+const mod = (v) => v <= 3 ? -3 : v <= 5 ? -2 : v <= 8 ? -1 : v <= 12 ? 0 : v <= 15 ? 1 : v <= 17 ? 2 : 3;
+const total = (k) => mod(s[k]) - (s["d_" + k] ? 1 : 0);
+const sign = (n) => (n >= 0 ? "+" : "") + n;
+const die = (n) => 1 + Math.floor(Math.random() * n);
+
+function field(path, type = "text", label = "") {
+  const v = path.split(".").reduce((o, k) => o?.[k], s), a = `data-p="${path}" aria-label="${esc(label || path)}"`;
+  if (Array.isArray(type)) return `<select ${a}>${type.map(([x, t]) => `<option value="${x}" ${String(v) === String(x) ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  if (type === "area") return `<textarea ${a}>${esc(v)}</textarea>`;
+  if (type === "checkbox") return `<input type="checkbox" ${a} ${v ? "checked" : ""}>`;
+  return `<input type="${type}" ${a} value="${esc(v)}">`;
+}
+const block = (title, inner, right = "") => `<h2><span>${title}</span><span>${right}</span></h2>${inner}`;
+const list = (key) => `<div class="list">${s[key].map((it, i) => {
+  const id = `${key}.${i}`;
+  return `<details data-id="${id}" ${open.has(id) ? "open" : ""}><summary>${esc(it.name) || "Без названия"}</summary>
+    ${LISTS[key].map(([k, l, t]) => `<label>${l} ${field(`${id}.${k}`, t, l)}</label>`).join("")}
+    ${key === "moves" ? `<button data-act="move" data-i="${i}">Сделать ход</button> ` : ""}<button data-act="del" data-i="${id}">Удалить</button></details>`;
+}).join("")}</div><button data-act="add" data-i="${key}">+ Добавить</button>`;
+
+const pages = {
+  main: () => `<div class="main"><div>
+    <div class="cols"><div>${block("Внешность", field("look", "area"))}</div><div>
+      ${block("Броня", "", field("armor", "number"))}
+      ${block("Очки здоровья", "", `${field("hp", "number")} / <span id="hpMax"></span>`)}
+      ${block("Урон", "", field("die", [4,6,8,10,12].map((n) => [n, "d" + n])) + ' <button data-act="dmg">Бросить</button>')}</div></div>
+    <div class="stats">${STATS.map(([k, title, short, deb]) => `<div class="stat"><div class="top">${title} ${field(k, "number", title)}</div>
+      <div class="low"><button class="circle" data-act="stat" data-i="${k}" aria-label="Бросок: ${title}">${short}<b id="m_${k}"></b></button>
+      <label>${deb} -1 ${field("d_" + k, "checkbox", deb)}</label></div></div>`).join("")}</div>
+    ${block("Ходы", list("moves"))}</div>
+    <div>${block("Мировоззрение", field("align") + field("alignInfo", "area"))}${block("Узы", list("bonds"))}
+      ${block("Раса", field("race") + field("raceInfo", "area"))}${block("Глобальные модификаторы", list("mods"))}</div></div>`,
+  extra: () => `<div class="main"><div>${block("Деньги", "", field("coin", "number"))}
+    ${block("Снаряжение", list("gear"), 'Нагрузка <span id="load"></span>')}</div>
+    <div>${block("Заклинания", list("spells"), 'Подготовлено: <span id="prep"></span>')}</div></div>`,
+  conf: () => `<label>${field("secret", "checkbox")} Скрытые броски (вижу только я)</label>
+    ${block("Перенос персонажа", `<textarea id="json">${esc(JSON.stringify(pack(s)))}</textarea><button data-act="import">Загрузить из этого текста</button>`)}`,
+};
+
+function render() {
+  $("#app").innerHTML = `<div class="head"><div class="logo">DW</div><div class="grow">
+      <label>Имя ${field("name")}</label><label>Класс ${field("cls", Object.keys(CLASSES).map((c) => [c, c]))}</label></div>
+      <div><label>Уровень ${field("level", "number")}</label><label>Опыт ${field("xp", "number")} / <span id="xpNeed"></span></label>
+      <button data-act="up">Новый уровень</button></div></div>
+    <div class="bar">${[["main","Главная"],["extra","Доп."],["conf","Настройки"]].map(([k, t]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${t}</button>`).join("")}
+      <span class="grow"></span>${[["norm","Обычное"],["plus","Бонус +1"],["minus","Штраф -1"],["ask","Запрос"]].map(([k, t]) => `<button data-mode="${k}" aria-pressed="${s.mode === k}">${t}</button>`).join("")}
+      ${s.mode === "ask" ? field("extra", "number", "Свой модификатор") : ""} Запас: ${field("hold", "number", "Запас")}</div>
+    <div id="log" aria-live="polite">${esc(last)}</div>${pages[tab]()}`;
+  if (s !== mine) document.querySelectorAll("#app [data-p], #app [data-act], #app [data-mode]").forEach((e) => e.disabled = true);
+  derived();
+}
+function derived() {
+  const [hp, , ld] = CLASSES[s.cls] || CLASSES["Паладин"];
+  const set = (q, v) => { if ($(q)) $(q).textContent = v; };
+  set("#hpMax", hp + Number(s.con));
+  set("#xpNeed", Number(s.level) + 7);
+  set("#load", `${s.gear.reduce((n, g) => n + (g.weight || 0) * (g.qty ?? 1), 0)} / ${ld + mod(s.str)}`);
+  set("#prep", s.spells.filter((x) => x.on).length);
+  for (const [k] of STATS) set("#m_" + k, total(k));
+}
+function save() {
+  localStorage.setItem(NS, JSON.stringify(mine));
+  clearTimeout(timer);
+  if (online) timer = setTimeout(() => OBR.room.setMetadata({ [`${NS}/${myId}`]: { ...pack(mine), owner: myName } })
+    .catch(() => say("Не удалось сохранить в комнате: мало места (лимит 16 КБ). В браузере лист сохранён.")), 500);
+}
+function say(text, share) {
+  last = text;
+  if ($("#log")) $("#log").textContent = text;
+  if (share && online && !mine.secret) OBR.broadcast.sendMessage(NS + "/roll", text);
+}
+function roll(label, stat, bonus = 0, move) {
+  const extra = { norm:0, plus:1, minus:-1, ask:Number(s.extra) }[s.mode];
+  const m = (stat ? total(stat) : 0) + Number(bonus) + extra + s.mods.filter((x) => x.on).reduce((n, x) => n + Number(x.bonus || 0), 0);
+  const a = die(6), b = die(6), sum = a + b + m;
+  const [res, key] = sum >= 10 ? ["успех", "s10"] : sum >= 7 ? ["частичный успех", "s7"] : ["провал, +1 опыт", "s6"];
+  if (sum < 7) { s.xp++; save(); }
+  say(`${s.name || myName}. ${label}: ${a} и ${b} ${sign(m)} = ${sum} (${res})${move?.[key] ? "\n" + move[key] : ""}`, true);
+  render();
+}
+
+$("#app").addEventListener("input", (e) => {
+  const p = e.target.dataset.p;
+  if (!p) return;
+  const path = p.split("."), k = path.pop(), o = path.reduce((x, y) => x[y], s), el = e.target;
+  o[k] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
+  if (p === "cls") { s.die = CLASSES[el.value][1]; render(); }
+  if (k === "name" && path.length) el.closest("details").querySelector("summary").textContent = el.value || "Без названия";
+  derived(); save();
+});
+$("#app").addEventListener("toggle", (e) => open[e.target.open ? "add" : "delete"](e.target.dataset.id), true);
+$("#app").addEventListener("click", (e) => {
+  const el = e.target.closest("button");
+  if (!el) return;
+  const { act, i, mode } = el.dataset;
+  if (el.dataset.tab) { tab = el.dataset.tab; render(); return; }
+  if (mode) { s.mode = mode; save(); render(); }
+  if (act === "stat") roll(STATS.find((x) => x[0] === i)[1], i);
+  if (act === "move") { const m = s.moves[i]; if (m.stat || m.bonus) roll(m.name, m.stat, m.bonus, m); else say(`${s.name || myName}: ${m.name}. ${m.cond}`, true); }
+  if (act === "dmg") say(`${s.name || myName}. Урон d${s.die}: ${die(Number(s.die))}`, true);
+  if (act === "add") { open.add(`${i}.${s[i].length}`); s[i].push(i === "moves" ? { ...baseMove(0), b:null, name:"Новый ход", stat:"", cond:"" } : { name:"" }); save(); render(); }
+  if (act === "del") { const [k, n] = i.split("."); s[k].splice(n, 1); open.clear(); save(); render(); }
+  if (act === "up") {
+    const need = Number(s.level) + 7;
+    if (s.xp < need) say(`Для нового уровня нужно ${need} опыта.`);
+    else { s.xp -= need; s.level++; save(); render(); }
+  }
+  if (act === "import") {
+    try { mine = s = unpack(JSON.parse($("#json").value)); save(); render(); say("Персонаж загружен."); }
+    catch { say("Это не похоже на сохранённый лист: вставьте текст целиком."); }
+  }
+});
+render();
+
+if (OBR.isAvailable) OBR.onReady(async () => {
+  online = true;
+  myId = OBR.player.id;
+  myName = await OBR.player.getName();
+  const meta = await OBR.room.getMetadata();
+  if (!saved && meta[`${NS}/${myId}`]) { mine = s = unpack(meta[`${NS}/${myId}`]); render(); }
+  let others = {};
+  const refresh = (m) => {
+    others = Object.fromEntries(Object.entries(m).filter(([k, v]) => k.startsWith(NS + "/") && k !== `${NS}/${myId}` && v));
+    const sel = $("#who"), old = sel.value;
+    sel.replaceChildren(new Option("Мой лист", ""), ...Object.entries(others).map(([k, v]) => new Option(`${v.name || "Без имени"} (${v.owner})`, k)));
+    sel.value = others[old] ? old : "";
+    if (old) { s = sel.value ? unpack(others[sel.value]) : mine; render(); }
+  };
+  refresh(meta);
+  OBR.room.onMetadataChange(refresh);
+  $("#gm").hidden = (await OBR.player.getRole()) !== "GM";
+  $("#who").onchange = () => { const k = $("#who").value; s = k ? unpack(others[k]) : mine; open.clear(); render(); };
+  OBR.broadcast.onMessage(NS + "/roll", (e) => { say(e.data); OBR.notification.show(e.data); });
+  save();
+});
