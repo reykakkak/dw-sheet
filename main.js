@@ -53,6 +53,20 @@ let saved = null;
 try { saved = JSON.parse(localStorage.getItem(NS)); } catch {}
 let mine = unpack(saved), s = mine, tab = "main", myId = "local", myName = "Игрок", online = false, timer, last = "Броски появятся здесь.";
 const open = new Set();
+let qty = 1, plus = 0, hist = [];
+try { hist = JSON.parse(localStorage.getItem(NS + "log")) || []; } catch {}
+const histText = () => hist.join("\n\n") || "Бросков пока нет.";
+function remember(text) {
+  hist.unshift(new Date().toLocaleTimeString("ru", { hour:"2-digit", minute:"2-digit" }) + "  " + text);
+  hist.length = Math.min(hist.length, 50);
+  localStorage.setItem(NS + "log", JSON.stringify(hist));
+  if ($("#hist")) $("#hist").textContent = histText();
+}
+const dicePanel = () => `<div class="bar">Кубики: <input type="number" id="qty" min="1" max="20" value="${qty}" aria-label="Сколько кубиков">
+  ${[4,6,8,10,12,20,100].map((n) => `<button data-dice="${n}">d${n}</button>`).join("")}
+  ± <input type="number" id="plus" value="${plus}" aria-label="Модификатор к броску"></div>
+  <details data-id="hist" ${open.has("hist") ? "open" : ""}><summary>История бросков</summary>
+  <div id="hist" style="white-space:pre-line;max-height:180px;overflow:auto">${esc(histText())}</div><button data-clear>Очистить</button></details>`;
 
 const mod = (v) => v <= 3 ? -3 : v <= 5 ? -2 : v <= 8 ? -1 : v <= 12 ? 0 : v <= 15 ? 1 : v <= 17 ? 2 : 3;
 const total = (k) => mod(s[k]) - (s["d_" + k] ? 1 : 0);
@@ -101,7 +115,7 @@ function render() {
     <div class="bar">${[["main","Главная"],["extra","Доп."],["conf","Настройки"]].map(([k, t]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${t}</button>`).join("")}
       <span class="grow"></span>${[["norm","Обычное"],["plus","Бонус +1"],["minus","Штраф -1"],["ask","Запрос"]].map(([k, t]) => `<button data-mode="${k}" aria-pressed="${s.mode === k}">${t}</button>`).join("")}
       ${s.mode === "ask" ? field("extra", "number", "Свой модификатор") : ""} Запас: ${field("hold", "number", "Запас")}</div>
-    <div id="log" aria-live="polite">${esc(last)}</div>${pages[tab]()}`;
+    ${dicePanel()}<div id="log" aria-live="polite">${esc(last)}</div>${pages[tab]()}`;
   if (s !== mine) document.querySelectorAll("#app [data-p], #app [data-act], #app [data-mode]").forEach((e) => e.disabled = true);
   derived();
 }
@@ -122,6 +136,7 @@ function save() {
 }
 function say(text, share) {
   last = text;
+  if (share) remember(text);
   if ($("#log")) $("#log").textContent = text;
   if (share && online && !mine.secret) OBR.broadcast.sendMessage(NS + "/roll", text);
 }
@@ -136,6 +151,8 @@ function roll(label, stat, bonus = 0, move) {
 }
 
 $("#app").addEventListener("input", (e) => {
+  if (e.target.id === "qty") qty = Math.min(20, Math.max(1, Math.floor(e.target.value) || 1));
+  if (e.target.id === "plus") plus = Math.floor(e.target.value) || 0;
   const p = e.target.dataset.p;
   if (!p) return;
   const path = p.split("."), k = path.pop(), o = path.reduce((x, y) => x[y], s), el = e.target;
@@ -148,7 +165,12 @@ $("#app").addEventListener("toggle", (e) => open[e.target.open ? "add" : "delete
 $("#app").addEventListener("click", (e) => {
   const el = e.target.closest("button");
   if (!el) return;
-  const { act, i, mode } = el.dataset;
+  const { act, i, mode, dice } = el.dataset;
+  if (dice) {
+    const r = Array.from({ length: qty }, () => die(Number(dice)));
+    say(`${mine.name || myName}. ${qty}d${dice}${plus ? " " + sign(plus) : ""}: ${r.join(" + ")}${plus ? " (" + sign(plus) + ")" : ""} = ${r.reduce((a, b) => a + b, plus)}`, true);
+  }
+  if ("clear" in el.dataset) { hist = []; localStorage.removeItem(NS + "log"); $("#hist").textContent = histText(); }
   if (el.dataset.tab) { tab = el.dataset.tab; render(); return; }
   if (mode) { s.mode = mode; save(); render(); }
   if (act === "stat") roll(STATS.find((x) => x[0] === i)[1], i);
@@ -186,6 +208,6 @@ if (OBR.isAvailable) OBR.onReady(async () => {
   OBR.room.onMetadataChange(refresh);
   $("#gm").hidden = (await OBR.player.getRole()) !== "GM";
   $("#who").onchange = () => { const k = $("#who").value; s = k ? unpack(others[k]) : mine; open.clear(); render(); };
-  OBR.broadcast.onMessage(NS + "/roll", (e) => { say(e.data); OBR.notification.show(e.data); });
+  OBR.broadcast.onMessage(NS + "/roll", (e) => { say(e.data); remember(e.data); OBR.notification.show(e.data); });
   save();
 });
