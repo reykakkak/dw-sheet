@@ -28,27 +28,22 @@ function shape(sides) {
   return new T.LatheGeometry([new T.Vector2(0, -SIZE), new T.Vector2(SIZE, 0), new T.Vector2(0, SIZE)], 5);
 }
 
-// гранит с бордовыми подтёками, рисуется один раз
+// тёмный графит с пятнами крови, рисуется один раз
 function granite() {
   const c = document.createElement("canvas");
   c.width = c.height = 256;
   const g = c.getContext("2d");
   const rnd = (a, b) => a + Math.random() * (b - a);
   const dot = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
-  g.fillStyle = "#77757a";
+  g.fillStyle = "#1b1b1e";
   g.fillRect(0, 0, 256, 256);
-  const grain = ["#2b2a2e", "#4a484d", "#9d9a9f", "#c9c5c6", "#6b5f63"];
-  for (let i = 0; i < 3500; i++) dot(rnd(0, 256), rnd(0, 256), rnd(0.5, 2.6), grain[i % grain.length]);
-  for (let i = 0; i < 9; i++) {
-    const color = ["#5c0712", "#7a0c1c", "#43040c"][i % 3];
-    let x = i * 29 + rnd(0, 20), y = rnd(-10, 90), w = rnd(4, 9);
-    for (let k = 0; k < 4; k++) dot(x + rnd(-12, 12), y + rnd(-6, 6), rnd(5, 13), color); // пятно
-    for (const end = y + rnd(50, 170); y < end; y += 3) {
-      x += rnd(-1.2, 1.2);
-      dot(x, y, w, color);
-      w = Math.max(1.8, w * 0.97);
-    }
-    dot(x, y, w * 1.9, color); // капля на конце
+  const grain = ["#0a0a0c", "#111114", "#29292e", "#3a3a40", "#4b4a50"];
+  for (let i = 0; i < 3500; i++) dot(rnd(0, 256), rnd(0, 256), rnd(0.5, 2.2), grain[i % grain.length]);
+  for (let i = 0; i < 11; i++) {
+    const color = ["#5a0611", "#780a1b", "#3d030a"][i % 3];
+    const x = (i % 4) * 68 + rnd(5, 50), y = Math.floor(i / 4) * 85 + rnd(10, 65), r = rnd(9, 20);
+    for (let k = 0; k < 14; k++) dot(x + rnd(-r, r) * 0.8, y + rnd(-r, r) * 0.8, rnd(r * 0.3, r * 0.7), color); // рваный край
+    for (let k = 0; k < 12; k++) dot(x + rnd(-r, r) * 2, y + rnd(-r, r) * 2, rnd(1, 3.5), color); // брызги
   }
   const tex = new T.CanvasTexture(c);
   tex.colorSpace = T.SRGBColorSpace;
