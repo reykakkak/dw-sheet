@@ -106,6 +106,7 @@ const pages = {
     ${block("Снаряжение", list("gear"), 'Нагрузка <span id="load"></span>')}</div>
     <div>${block("Заклинания", list("spells"), 'Подготовлено: <span id="prep"></span>')}</div></div>`,
   conf: () => `<label>${field("secret", "checkbox")} Скрытые броски (вижу только я)</label>
+    ${block("Discord", `<label>Ссылка вебхука <input type="password" id="hook" value="${esc(hook)}"></label><button data-test>Проверить</button>`)}
     ${block("Перенос персонажа", `<textarea id="json">${esc(JSON.stringify(pack(s)))}</textarea><button data-act="import">Загрузить из этого текста</button>`)}`,
 };
 
@@ -136,9 +137,20 @@ function save() {
   if (online) timer = setTimeout(() => OBR.room.setMetadata({ [`${NS}/${myId}`]: { ...pack(mine), owner: myName } })
     .catch(() => say("Не удалось сохранить в комнате: мало места (лимит 16 КБ). В браузере лист сохранён.")), 500);
 }
+// ссылка вебхука лежит отдельно от листа: не попадает ни в комнату, ни в экспорт
+let hook = localStorage.getItem(NS + "hook") || "";
+async function toDiscord(text) {
+  if (!/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(hook)) return false;
+  try {
+    const r = await fetch(hook, { method:"POST", headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify({ content: text.slice(0, 2000), allowed_mentions: { parse: [] } }) });
+    return r.ok;
+  } catch { return false; }
+}
 function say(text, share) {
   last = text;
   if (share) remember(text);
+  if (share && hook && !mine.secret) toDiscord(text).then((ok) => { if (!ok && $("#log")) $("#log").textContent = text + "\nВ Discord не отправилось: проверьте ссылку в настройках."; });
   if ($("#log")) $("#log").textContent = text;
   if (share && online && !mine.secret) OBR.broadcast.sendMessage(NS + "/roll", text);
 }
@@ -168,6 +180,7 @@ function roll(label, stat, bonus = 0, move) {
 $("#app").addEventListener("input", (e) => {
   if (e.target.id === "qty") qty = Math.min(20, Math.max(1, Math.floor(e.target.value) || 1));
   if (e.target.id === "plus") plus = Math.floor(e.target.value) || 0;
+  if (e.target.id === "hook") { hook = e.target.value.trim(); localStorage.setItem(NS + "hook", hook); }
   const p = e.target.dataset.p;
   if (!p) return;
   const path = p.split("."), k = path.pop(), o = path.reduce((x, y) => x[y], s), el = e.target;
@@ -186,6 +199,7 @@ $("#app").addEventListener("click", (e) => {
     fly(r.map((v) => [Number(dice), v]));
     say(`${mine.name || myName}. ${qty}d${dice}${plus ? " " + sign(plus) : ""}: ${r.join(" + ")}${plus ? " (" + sign(plus) + ")" : ""} = ${r.reduce((a, b) => a + b, plus)}`, true);
   }
+  if ("test" in el.dataset) toDiscord(`${mine.name || myName}: лист подключён.`).then((ok) => say(ok ? "Отправлено в Discord." : "Не отправилось: проверьте ссылку вебхука."));
   if ("clear" in el.dataset) { hist = []; localStorage.removeItem(NS + "log"); $("#hist").textContent = histText(); }
   if (el.dataset.tab) { tab = el.dataset.tab; render(); return; }
   if (mode) { s.mode = mode; save(); render(); }
