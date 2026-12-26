@@ -142,11 +142,16 @@ function say(text, share) {
   if ($("#log")) $("#log").textContent = text;
   if (share && online && !mine.secret) OBR.broadcast.sendMessage(NS + "/roll", text);
 }
+// в комнате кубики летят по всей карте, вне Owlbear — внутри листа
+function fly(list) {
+  if (online) OBR.broadcast.sendMessage(NS + "/dice", list, { destination: mine.secret ? "LOCAL" : "ALL" });
+  else throwDice(list);
+}
 function roll(label, stat, bonus = 0, move) {
   const extra = { norm:0, plus:1, minus:-1, ask:Number(s.extra) }[s.mode];
   const m = (stat ? total(stat) : 0) + Number(bonus) + extra + s.mods.filter((x) => x.on).reduce((n, x) => n + Number(x.bonus || 0), 0);
   const a = die(6), b = die(6), sum = a + b + m;
-  throwDice([[6, a], [6, b]]);
+  fly([[6, a], [6, b]]);
   const [res, key] = sum >= 10 ? ["успех", "s10"] : sum >= 7 ? ["частичный успех", "s7"] : ["провал, +1 опыт", "s6"];
   if (sum < 7) { s.xp++; save(); }
   say(`${s.name || myName}. ${label}: ${a} и ${b} ${sign(m)} = ${sum} (${res})${move?.[key] ? "\n" + move[key] : ""}`, true);
@@ -171,7 +176,7 @@ $("#app").addEventListener("click", (e) => {
   const { act, i, mode, dice } = el.dataset;
   if (dice) {
     const r = Array.from({ length: qty }, () => die(Number(dice)));
-    throwDice(r.map((v) => [Number(dice), v]));
+    fly(r.map((v) => [Number(dice), v]));
     say(`${mine.name || myName}. ${qty}d${dice}${plus ? " " + sign(plus) : ""}: ${r.join(" + ")}${plus ? " (" + sign(plus) + ")" : ""} = ${r.reduce((a, b) => a + b, plus)}`, true);
   }
   if ("clear" in el.dataset) { hist = []; localStorage.removeItem(NS + "log"); $("#hist").textContent = histText(); }
@@ -179,7 +184,7 @@ $("#app").addEventListener("click", (e) => {
   if (mode) { s.mode = mode; save(); render(); }
   if (act === "stat") roll(STATS.find((x) => x[0] === i)[1], i);
   if (act === "move") { const m = s.moves[i]; if (m.stat || m.bonus) roll(m.name, m.stat, m.bonus, m); else say(`${s.name || myName}: ${m.name}. ${m.cond}`, true); }
-  if (act === "dmg") { const v = die(Number(s.die)); throwDice([[Number(s.die), v]]); say(`${s.name || myName}. Урон d${s.die}: ${v}`, true); }
+  if (act === "dmg") { const v = die(Number(s.die)); fly([[Number(s.die), v]]); say(`${s.name || myName}. Урон d${s.die}: ${v}`, true); }
   if (act === "add") { open.add(`${i}.${s[i].length}`); s[i].push(i === "moves" ? { ...baseMove(0), b:null, name:"Новый ход", stat:"", cond:"" } : { name:"" }); save(); render(); }
   if (act === "del") { const [k, n] = i.split("."); s[k].splice(n, 1); open.clear(); save(); render(); }
   if (act === "up") {
