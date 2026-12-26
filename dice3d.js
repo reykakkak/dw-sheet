@@ -3,7 +3,7 @@ const SIZE = 52; // радиус кубика в пикселях
 let from = { x: innerWidth / 2, y: innerHeight };
 addEventListener("pointerdown", (e) => { from = { x: e.clientX, y: e.clientY }; }, true);
 
-let ready, stone, T, renderer, scene, camera, running = false;
+let ready, T, renderer, scene, camera, running = false;
 const throws = new Set();
 
 async function init() {
@@ -28,16 +28,18 @@ function shape(sides) {
   return new T.LatheGeometry([new T.Vector2(0, -SIZE), new T.Vector2(SIZE, 0), new T.Vector2(0, SIZE)], 5);
 }
 
-// тёмный графит с пятнами крови, рисуется один раз
+// яркий камень случайного цвета с пятнами крови
 function granite() {
   const c = document.createElement("canvas");
   c.width = c.height = 256;
   const g = c.getContext("2d");
   const rnd = (a, b) => a + Math.random() * (b - a);
   const dot = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
-  g.fillStyle = "#1b1b1e";
+  // насыщенность умеренная, чтобы цвет был ярким, но не кислотным
+  const hue = Math.floor(rnd(0, 360));
+  g.fillStyle = `hsl(${hue}, 62%, 52%)`;
   g.fillRect(0, 0, 256, 256);
-  const grain = ["#0a0a0c", "#111114", "#29292e", "#3a3a40", "#4b4a50"];
+  const grain = [30, 40, 62, 70, 78].map((l) => `hsl(${hue}, 45%, ${l}%)`);
   for (let i = 0; i < 3500; i++) dot(rnd(0, 256), rnd(0, 256), rnd(0.5, 2.2), grain[i % grain.length]);
   for (let i = 0; i < 11; i++) {
     const color = ["#5a0611", "#780a1b", "#3d030a"][i % 3];
@@ -87,7 +89,7 @@ function frame(now) {
     if (age > t.time + 2200) {
       for (const d of t.dice) {
         scene.remove(d.mesh, d.num);
-        d.mesh.geometry.dispose(); d.mesh.material.dispose();
+        d.mesh.geometry.dispose(); d.mesh.material.map.dispose(); d.mesh.material.dispose();
         d.num.material.map.dispose(); d.num.material.dispose();
       }
       throws.delete(t);
@@ -105,7 +107,7 @@ export async function throwDice(list) {
   catch { ready = null; return; } // нет WebGL или сети: бросок останется текстом
   const spin = () => (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 8);
   const dice = list.map(([sides, value]) => {
-    const mesh = new T.Mesh(shape(sides), new T.MeshStandardMaterial({ map: (stone ??= granite()), flatShading: true, roughness: 0.45 }));
+    const mesh = new T.Mesh(shape(sides), new T.MeshStandardMaterial({ map: granite(), flatShading: true, roughness: 0.45 }));
     const num = label(value);
     scene.add(mesh, num);
     return { mesh, num, x0: start.x, y0: start.y, rx: spin(), ry: spin(),
