@@ -1,9 +1,9 @@
 // 3D-кубики поверх листа: вылетают из места нажатия
-const SIZE = 30; // радиус кубика в пикселях
+const SIZE = 52; // радиус кубика в пикселях
 let from = { x: innerWidth / 2, y: innerHeight };
 addEventListener("pointerdown", (e) => { from = { x: e.clientX, y: e.clientY }; }, true);
 
-let ready, T, renderer, scene, camera, running = false;
+let ready, stone, T, renderer, scene, camera, running = false;
 const throws = new Set();
 
 async function init() {
@@ -26,6 +26,33 @@ function shape(sides) {
   if (sides === 12) return new T.DodecahedronGeometry(SIZE);
   if (sides === 20) return new T.IcosahedronGeometry(SIZE);
   return new T.LatheGeometry([new T.Vector2(0, -SIZE), new T.Vector2(SIZE, 0), new T.Vector2(0, SIZE)], 5);
+}
+
+// гранит с бордовыми подтёками, рисуется один раз
+function granite() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d");
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const dot = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+  g.fillStyle = "#77757a";
+  g.fillRect(0, 0, 256, 256);
+  const grain = ["#2b2a2e", "#4a484d", "#9d9a9f", "#c9c5c6", "#6b5f63"];
+  for (let i = 0; i < 3500; i++) dot(rnd(0, 256), rnd(0, 256), rnd(0.5, 2.6), grain[i % grain.length]);
+  for (let i = 0; i < 9; i++) {
+    const color = ["#5c0712", "#7a0c1c", "#43040c"][i % 3];
+    let x = i * 29 + rnd(0, 20), y = rnd(-10, 90), w = rnd(4, 9);
+    for (let k = 0; k < 4; k++) dot(x + rnd(-12, 12), y + rnd(-6, 6), rnd(5, 13), color); // пятно
+    for (const end = y + rnd(50, 170); y < end; y += 3) {
+      x += rnd(-1.2, 1.2);
+      dot(x, y, w, color);
+      w = Math.max(1.8, w * 0.97);
+    }
+    dot(x, y, w * 1.9, color); // капля на конце
+  }
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  return tex;
 }
 
 function label(value) {
@@ -83,7 +110,7 @@ export async function throwDice(list) {
   catch { ready = null; return; } // нет WebGL или сети: бросок останется текстом
   const spin = () => (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 8);
   const dice = list.map(([sides, value]) => {
-    const mesh = new T.Mesh(shape(sides), new T.MeshStandardMaterial({ color: 0x9b2335, flatShading: true }));
+    const mesh = new T.Mesh(shape(sides), new T.MeshStandardMaterial({ map: (stone ??= granite()), flatShading: true, roughness: 0.45 }));
     const num = label(value);
     scene.add(mesh, num);
     return { mesh, num, x0: start.x, y0: start.y, rx: spin(), ry: spin(),
