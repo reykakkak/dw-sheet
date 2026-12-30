@@ -55,6 +55,41 @@ let saved = null;
 try { saved = JSON.parse(localStorage.getItem(NS)); } catch {}
 let mine = unpack(saved), s = mine, tab = "main", myId = "local", myName = "Игрок", online = false, timer, last = "Броски появятся здесь.";
 const open = new Set();
+let others = {}; // листы других игроков из комнаты
+const claimed = new Set();
+const recipients = () => `<option value="">Кому…</option>` + Object.entries(others)
+  .map(([k, v]) => `<option value="${esc(k.slice(NS.length + 1))}">${esc(v.name || "Без имени")} (${esc(v.owner)})</option>`).join("");
+const giveForm = (i) => !online ? "" : `<label>Передать персонажу <select class="to">${recipients()}</select></label>
+  <label>Сколько <input type="number" class="count" min="1" value="1"></label><button data-act="give" data-i="${i}">Передать</button> `;
+
+async function give(button, i) {
+  const box = button.closest("details"), to = box.querySelector(".to").value, item = mine.gear[i];
+  if (!to) return say("Выберите, кому передать.");
+  const n = Math.max(1, Math.min(Math.floor(box.querySelector(".count").value) || 1, item.qty ?? 1));
+  button.disabled = true;
+  try {
+    await OBR.room.setMetadata({ [`${NS}.gift/${to}/${Date.now()}`]: { item: { ...item, qty: n, on: false }, from: mine.name || myName } });
+  } catch {
+    button.disabled = false;
+    return say("Не удалось передать: в комнате мало места.");
+  }
+  const left = (item.qty ?? 1) - n;
+  if (left > 0) item.qty = left;
+  else mine.gear.splice(mine.gear.indexOf(item), 1);
+  open.clear(); save(); say(`Передано: ${item.name || "предмет"} x${n}.`); render();
+}
+// забираем вещи, присланные мне (в том числе пока лист был закрыт)
+function claim(meta) {
+  for (const [k, v] of Object.entries(meta)) {
+    if (!k.startsWith(`${NS}.gift/${myId}/`) || !v || claimed.has(k)) continue;
+    claimed.add(k);
+    mine.gear.push(v.item);
+    save();
+    OBR.room.setMetadata({ [k]: undefined });
+    OBR.notification.show(`${v.from} передаёт вам: ${v.item.name || "предмет"} x${v.item.qty}`);
+    render();
+  }
+}
 let qty = 1, plus = 0, hist = [];
 try { hist = JSON.parse(localStorage.getItem(NS + "log")) || []; } catch {}
 const histText = () => hist.join("\n\n") || "Бросков пока нет.";
@@ -87,7 +122,7 @@ const list = (key) => `<div class="list">${s[key].map((it, i) => {
   const id = `${key}.${i}`;
   return `<details data-id="${id}" ${open.has(id) ? "open" : ""}><summary>${key === "moves" ? `<button data-act="move" data-i="${i}" style="border:0;background:none;padding:0 2px;text-align:left">${esc(it.name) || "Без названия"}</button>` : esc(it.name) || "Без названия"}</summary>
     ${LISTS[key].map(([k, l, t]) => `<label>${l} ${field(`${id}.${k}`, t, l)}</label>`).join("")}
-    <button data-act="del" data-i="${id}">Удалить</button></details>`;
+    ${key === "gear" ? giveForm(i) : ""}<button data-act="del" data-i="${id}">Удалить</button></details>`;
 }).join("")}</div><button data-act="add" data-i="${key}">+ Добавить</button>`;
 
 const pages = {
@@ -210,6 +245,7 @@ $("#app").addEventListener("click", (e) => {
   if (act === "move") { const m = s.moves[i]; if (m.stat || m.bonus) roll(m.name, m.stat, m.bonus, m); else say(`${s.name || myName}: ${m.name}. ${m.cond}`, true); }
   if (act === "dmg") { const v = die(Number(s.die)); fly([[Number(s.die), v]]); say(`${s.name || myName}. Урон d${s.die}: ${v}`, true); }
   if (act === "add") { open.add(`${i}.${s[i].length}`); s[i].push(i === "moves" ? { ...baseMove(0), b:null, name:"Новый ход", stat:"", cond:"" } : { name:"" }); save(); render(); }
+  if (act === "give") give(el, i);
   if (act === "del") { const [k, n] = i.split("."); s[k].splice(n, 1); open.clear(); save(); render(); }
   if (act === "up") {
     const need = Number(s.level) + 7;
@@ -247,18 +283,32 @@ if (OBR.isAvailable) OBR.onReady(async () => {
   myName = await OBR.player.getName();
   const meta = await OBR.room.getMetadata();
   if (!saved && meta[`${NS}/${myId}`]) { mine = s = unpack(meta[`${NS}/${myId}`]); render(); }
-  let others = {};
+  let isGM = (await OBR.player.getRole()) === "GM";
+  // чужие листы открывает только мастер; игрокам нужны лишь имена для передачи вещей
   const refresh = (m) => {
     others = Object.fromEntries(Object.entries(m).filter(([k, v]) => k.startsWith(NS + "/") && k !== `${NS}/${myId}` && v));
     const sel = $("#who"), old = sel.value;
-    sel.replaceChildren(new Option("Мой лист", ""), ...Object.entries(others).map(([k, v]) => new Option(`${v.name || "Без имени"} (${v.owner})`, k)));
-    sel.value = others[old] ? old : "";
+    sel.replaceChildren(new Option("Мой лист", ""), ...(isGM ? Object.entries(others).map(([k, v]) => new Option(`${v.name || "Без имени"} (${v.owner})`, k)) : []));
+    sel.value = isGM && others[old] ? old : "";
+    $("#gm").hidden = !isGM;
     if (old) { s = sel.value ? unpack(others[sel.value]) : mine; render(); }
+    claim(m);
+    for (const el of document.querySelectorAll("select.to")) {
+      const chosen = el.value;
+      el.innerHTML = recipients();
+      el.value = chosen;
+      if (el.selectedIndex < 0) el.value = "";
+    }
   };
   refresh(meta);
+  render();
   OBR.room.onMetadataChange(refresh);
-  $("#gm").hidden = (await OBR.player.getRole()) !== "GM";
-  $("#who").onchange = () => { const k = $("#who").value; s = k ? unpack(others[k]) : mine; open.clear(); render(); };
+  OBR.player.onChange(async (p) => {
+    if ((p.role === "GM") === isGM) return;
+    isGM = p.role === "GM";
+    refresh(await OBR.room.getMetadata());
+  });
+  $("#who").onchange = () => { const k = $("#who").value; s = k && isGM ? unpack(others[k]) : mine; open.clear(); render(); };
   OBR.broadcast.onMessage(NS + "/roll", (e) => { say(e.data); remember(e.data); OBR.notification.show(e.data); });
   save();
 });
