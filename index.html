@@ -28,6 +28,8 @@ label{display:block;font-weight:bold;margin:4px 0}
 .circle b{display:block;font-size:20px}
 .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:2px 12px;align-items:start}
 summary{cursor:pointer;font-weight:bold;padding:6px 0}
+summary button{display:inline-block;max-width:calc(100% - 20px);vertical-align:top}
+#grip{position:fixed;right:0;bottom:0;width:20px;height:20px;z-index:5;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 50%,#231f20 50%)}
 #log{position:sticky;top:0;z-index:1;background:#fff;border-left:4px solid #231f20;padding:6px 8px;margin-top:8px;white-space:pre-line}
 </style></head><body>
 <div id="gm" hidden><label>Чей лист смотрим <select id="who"></select></label></div>
