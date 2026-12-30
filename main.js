@@ -37,11 +37,11 @@ const LISTS = {
   moves: [["name","Название хода"],["cond","Условие","area"],["stat","Бросок",statOpts],["bonus","Бонус","number"],
     ["s10","Успех (10+)","area"],["s7","Частичный успех (7–9)","area"],["s6","Провал (6-)","area"],["info","Подробности","area"]],
   gear: [["name","Название"],["props","Свойства"],["price","Цена","number"],["qty","Кол-во","number"],["weight","Вес","number"],
-    ["type","Тип",[["item","Предмет"],["weapon","Оружие"],["armor","Броня"]]],["on","Экипировано","checkbox"],["info","Подробности","area"]],
+    ["type","","kind"],["on","Экипировано","checkbox"],["info","Подробности","area"]],
   spells: [["name","Название"],["level","Круг","number"],["on","Подготовлено","checkbox"],["info","Описание","area"]],
   mods: [["name","Название"],["bonus","Значение","number"],["on","Активен","checkbox"]],
 };
-const fresh = () => ({ name:"", cls:"Паладин", level:1, xp:0, hp:20, armor:0, die:10, look:"", align:"", alignInfo:"",
+const fresh = () => ({ name:"", cls:"Паладин", level:1, xp:0, hp:20, armorBonus:0, die:10, look:"", align:"", alignInfo:"",
   race:"", raceInfo:"", coin:0, hold:0, extra:0, mode:"norm", secret:false, str:10, dex:10, con:10, int:10, wis:10, cha:10,
   bonds:[], moves:BASE.map((_, i) => baseMove(i)), gear:[], spells:[], mods:[] });
 
@@ -55,6 +55,15 @@ let saved = null;
 try { saved = JSON.parse(localStorage.getItem(NS)); } catch {}
 let mine = unpack(saved), s = mine, tab = "main", myId = "local", myName = "Игрок", online = false, timer, last = "Броски появятся здесь.";
 const open = new Set();
+let role = "вне Owlbear";
+// кнопки типа предмета и поля, зависящие от типа
+function kind(i) {
+  const type = s.gear[i].type || "item";
+  const num = (k, l) => `<label style="display:inline-block;margin-right:8px">${l} ${field(`gear.${i}.${k}`, "number", l)}</label>`;
+  return `<div class="bar">${[["item","Предмет"],["weapon","Оружие"],["armor","Броня"]]
+    .map(([v, l]) => `<button data-act="type" data-i="${i}.${v}" aria-pressed="${type === v}">${l}</button>`).join("")}</div>
+    <div>${type === "weapon" ? num("damage", "Урон:") : type === "armor" ? num("armor", "Броня:") + num("plus", "+ Броня:") : ""}</div>`;
+}
 let others = {}; // листы других игроков из комнаты
 const claimed = new Set();
 const recipients = () => `<option value="">Кому…</option>` + Object.entries(others)
@@ -121,7 +130,7 @@ const block = (title, inner, right = "") => `<h2><span>${title}</span><span>${ri
 const list = (key) => `<div class="list">${s[key].map((it, i) => {
   const id = `${key}.${i}`;
   return `<details data-id="${id}" ${open.has(id) ? "open" : ""}><summary>${key === "moves" ? `<button data-act="move" data-i="${i}" style="border:0;background:none;padding:0 2px;text-align:left">${esc(it.name) || "Без названия"}</button>` : esc(it.name) || "Без названия"}</summary>
-    ${LISTS[key].map(([k, l, t]) => `<label>${l} ${field(`${id}.${k}`, t, l)}</label>`).join("")}
+    ${LISTS[key].map(([k, l, t]) => t === "kind" ? kind(i) : `<label>${l} ${field(`${id}.${k}`, t, l)}</label>`).join("")}
     ${key === "gear" ? giveForm(i) : ""}<button data-act="del" data-i="${id}">Удалить</button></details>`;
 }).join("")}</div><button data-act="add" data-i="${key}">+ Добавить</button>`;
 
@@ -131,16 +140,16 @@ const pages = {
       <div class="low"><button class="circle" data-act="stat" data-i="${k}" aria-label="Бросок: ${title}">${short}<b id="m_${k}"></b></button>
       <label>${deb} -1 ${field("d_" + k, "checkbox", deb)}</label></div></div>`).join("")}</div>
     ${block("Ходы", list("moves"))}</div>
-    <div>${block("Броня", "", field("armor", "number"))}
+    <div>${block("Броня", "", `<span id="armorTotal"></span> · доп. ${field("armorBonus", "number", "Дополнительная броня")}`)}
       ${block("Очки здоровья", "", `${field("hp", "number")} / <span id="hpMax"></span>`)}
-      ${block("Урон", "", field("die", [4,6,8,10,12].map((n) => [n, "d" + n])) + ' <button data-act="dmg">Бросить</button>')}
+      ${block("Урон", "", '<span id="weapon"></span> ' + field("die", [4,6,8,10,12].map((n) => [n, "d" + n])) + ' <button data-act="dmg">Бросить</button>')}
       ${block("Внешность", field("look", "area"))}
       ${block("Мировоззрение", field("align") + field("alignInfo", "area"))}${block("Узы", list("bonds"))}
       ${block("Раса", field("race") + field("raceInfo", "area"))}${block("Глобальные модификаторы", list("mods"))}</div></div>`,
   extra: () => `<div class="main"><div>${block("Деньги", "", field("coin", "number"))}
     ${block("Снаряжение", list("gear"), 'Нагрузка <span id="load"></span>')}</div>
     <div>${block("Заклинания", list("spells"), 'Подготовлено: <span id="prep"></span>')}</div></div>`,
-  conf: () => `<label>${field("secret", "checkbox")} Скрытые броски (вижу только я)</label>
+  conf: () => `<p>Версия листа 1.4. Ваша роль: <b>${role}</b></p><label>${field("secret", "checkbox")} Скрытые броски (вижу только я)</label>
     ${block("Discord", `<label>Ссылка вебхука <input type="password" id="hook" value="${esc(hook)}"></label><button data-test>Проверить</button>`)}
     ${block("Перенос персонажа", `<textarea id="json">${esc(JSON.stringify(pack(s)))}</textarea><button data-act="import">Загрузить из этого текста</button>`)}`,
 };
@@ -157,9 +166,16 @@ function render() {
   if (s !== mine) document.querySelectorAll("#app [data-p], #app [data-act], #app [data-mode]").forEach((e) => e.disabled = true);
   derived();
 }
+// броня: лучшая «Броня» из экипированных + все «+ Броня» + ручной бонус
+const worn = (type) => s.gear.filter((g) => g.on && g.type === type);
+const armorTotal = () => Math.max(0, ...worn("armor").map((g) => Number(g.armor) || 0))
+  + worn("armor").reduce((n, g) => n + (Number(g.plus) || 0), 0) + Number(s.armorBonus || 0);
+const weaponBonus = () => worn("weapon").reduce((n, g) => n + (Number(g.damage) || 0), 0);
 function derived() {
   const [hp, , ld] = CLASSES[s.cls] || CLASSES["Паладин"];
   const set = (q, v) => { if ($(q)) $(q).textContent = v; };
+  set("#armorTotal", armorTotal());
+  set("#weapon", weaponBonus() ? sign(weaponBonus()) : "");
   set("#hpMax", hp + Number(s.con));
   set("#xpNeed", Number(s.level) + 7);
   set("#load", `${s.gear.reduce((n, g) => n + (g.weight || 0) * (g.qty ?? 1), 0)} / ${ld + mod(s.str)}`);
@@ -243,9 +259,14 @@ $("#app").addEventListener("click", (e) => {
   if (mode) { s.mode = mode; save(); render(); }
   if (act === "stat") roll(STATS.find((x) => x[0] === i)[1], i);
   if (act === "move") { const m = s.moves[i]; if (m.stat || m.bonus) roll(m.name, m.stat, m.bonus, m); else say(`${s.name || myName}: ${m.name}. ${m.cond}`, true); }
-  if (act === "dmg") { const v = die(Number(s.die)); fly([[Number(s.die), v]]); say(`${s.name || myName}. Урон d${s.die}: ${v}`, true); }
+  if (act === "dmg") {
+    const v = die(Number(s.die)), add = weaponBonus();
+    fly([[Number(s.die), v]]);
+    say(`${s.name || myName}. Урон d${s.die}${add ? " " + sign(add) : ""}: ${add ? `${v} (${sign(add)}) = ${v + add}` : v}`, true);
+  }
   if (act === "add") { open.add(`${i}.${s[i].length}`); s[i].push(i === "moves" ? { ...baseMove(0), b:null, name:"Новый ход", stat:"", cond:"" } : { name:"" }); save(); render(); }
   if (act === "give") give(el, i);
+  if (act === "type") { const [n, v] = i.split("."); s.gear[n].type = v; save(); render(); }
   if (act === "del") { const [k, n] = i.split("."); s[k].splice(n, 1); open.clear(); save(); render(); }
   if (act === "up") {
     const need = Number(s.level) + 7;
@@ -286,6 +307,7 @@ if (OBR.isAvailable) OBR.onReady(async () => {
   let isGM = (await OBR.player.getRole()) === "GM";
   // чужие листы открывает только мастер; игрокам нужны лишь имена для передачи вещей
   const refresh = (m) => {
+    role = isGM ? "Мастер" : "Игрок";
     others = Object.fromEntries(Object.entries(m).filter(([k, v]) => k.startsWith(NS + "/") && k !== `${NS}/${myId}` && v));
     const sel = $("#who"), old = sel.value;
     sel.replaceChildren(new Option("Мой лист", ""), ...(isGM ? Object.entries(others).map(([k, v]) => new Option(`${v.name || "Без имени"} (${v.owner})`, k)) : []));
