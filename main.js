@@ -92,15 +92,15 @@ const list = (key) => `<div class="list">${s[key].map((it, i) => {
 
 const pages = {
   main: () => `<div class="main"><div>
-    <div class="cols"><div>${block("Внешность", field("look", "area"))}</div><div>
-      ${block("Броня", "", field("armor", "number"))}
-      ${block("Очки здоровья", "", `${field("hp", "number")} / <span id="hpMax"></span>`)}
-      ${block("Урон", "", field("die", [4,6,8,10,12].map((n) => [n, "d" + n])) + ' <button data-act="dmg">Бросить</button>')}</div></div>
     <div class="stats">${STATS.map(([k, title, short, deb]) => `<div class="stat"><div class="top">${title} ${field(k, "number", title)}</div>
       <div class="low"><button class="circle" data-act="stat" data-i="${k}" aria-label="Бросок: ${title}">${short}<b id="m_${k}"></b></button>
       <label>${deb} -1 ${field("d_" + k, "checkbox", deb)}</label></div></div>`).join("")}</div>
     ${block("Ходы", list("moves"))}</div>
-    <div>${block("Мировоззрение", field("align") + field("alignInfo", "area"))}${block("Узы", list("bonds"))}
+    <div>${block("Броня", "", field("armor", "number"))}
+      ${block("Очки здоровья", "", `${field("hp", "number")} / <span id="hpMax"></span>`)}
+      ${block("Урон", "", field("die", [4,6,8,10,12].map((n) => [n, "d" + n])) + ' <button data-act="dmg">Бросить</button>')}
+      ${block("Внешность", field("look", "area"))}
+      ${block("Мировоззрение", field("align") + field("alignInfo", "area"))}${block("Узы", list("bonds"))}
       ${block("Раса", field("race") + field("raceInfo", "area"))}${block("Глобальные модификаторы", list("mods"))}</div></div>`,
   extra: () => `<div class="main"><div>${block("Деньги", "", field("coin", "number"))}
     ${block("Снаряжение", list("gear"), 'Нагрузка <span id="load"></span>')}</div>
@@ -223,8 +223,26 @@ $("#app").addEventListener("click", (e) => {
 });
 render();
 
+// растягивание окна за правый нижний угол, размер запоминается
+function resizable() {
+  const clamp = (v, min, max) => Math.round(Math.min(max, Math.max(min, v)));
+  const grip = document.body.appendChild(Object.assign(document.createElement("div"), { id:"grip", title:"Потяните, чтобы изменить размер" }));
+  let size = { w:900, h:700 }, start;
+  try { size = JSON.parse(localStorage.getItem(NS + "size")) || size; } catch {}
+  const apply = () => Promise.all([OBR.action.setWidth(size.w), OBR.action.setHeight(size.h)]);
+  apply();
+  grip.onpointerdown = (e) => { grip.setPointerCapture(e.pointerId); start = { x:e.screenX, y:e.screenY, ...size }; };
+  grip.onpointermove = (e) => {
+    if (!start) return;
+    size = { w: clamp(start.w + e.screenX - start.x, 360, 1800), h: clamp(start.h + e.screenY - start.y, 400, 1200) };
+    apply();
+  };
+  grip.onpointerup = grip.onpointercancel = () => { start = null; localStorage.setItem(NS + "size", JSON.stringify(size)); };
+}
+
 if (OBR.isAvailable) OBR.onReady(async () => {
   online = true;
+  resizable();
   myId = OBR.player.id;
   myName = await OBR.player.getName();
   const meta = await OBR.room.getMetadata();
