@@ -85,9 +85,9 @@ function field(path, type = "text", label = "") {
 const block = (title, inner, right = "") => `<h2><span>${title}</span><span>${right}</span></h2>${inner}`;
 const list = (key) => `<div class="list">${s[key].map((it, i) => {
   const id = `${key}.${i}`;
-  return `<details data-id="${id}" ${open.has(id) ? "open" : ""}><summary>${esc(it.name) || "Без названия"}</summary>
+  return `<details data-id="${id}" ${open.has(id) ? "open" : ""}><summary>${key === "moves" ? `<button data-act="move" data-i="${i}" style="border:0;background:none;padding:0 2px;text-align:left">${esc(it.name) || "Без названия"}</button>` : esc(it.name) || "Без названия"}</summary>
     ${LISTS[key].map(([k, l, t]) => `<label>${l} ${field(`${id}.${k}`, t, l)}</label>`).join("")}
-    ${key === "moves" ? `<button data-act="move" data-i="${i}">Сделать ход</button> ` : ""}<button data-act="del" data-i="${id}">Удалить</button></details>`;
+    <button data-act="del" data-i="${id}">Удалить</button></details>`;
 }).join("")}</div><button data-act="add" data-i="${key}">+ Добавить</button>`;
 
 const pages = {
@@ -186,7 +186,10 @@ $("#app").addEventListener("input", (e) => {
   const path = p.split("."), k = path.pop(), o = path.reduce((x, y) => x[y], s), el = e.target;
   o[k] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
   if (p === "cls") { s.die = CLASSES[el.value][1]; render(); }
-  if (k === "name" && path.length) el.closest("details").querySelector("summary").textContent = el.value || "Без названия";
+  if (k === "name" && path.length) {
+    const head = el.closest("details").querySelector("summary");
+    (head.querySelector("button") || head).textContent = el.value || "Без названия";
+  }
   derived(); save();
 });
 $("#app").addEventListener("toggle", (e) => open[e.target.open ? "add" : "delete"](e.target.dataset.id), true);
